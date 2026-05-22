@@ -1,0 +1,76 @@
+# ============================================================ 
+# docker-compose.yml — PHP Inventory CRUD Application 
+# Two services: php-app (Apache + PHP 8.2) + db (MySQL 8) 
+# ============================================================ 
+    
+services: 
+  
+  # ── PHP + Apache application server ────────────────────── 
+  php-app: 
+    build: 
+      context: ./php-app 
+      dockerfile: Dockerfile 
+    container_name: inventory_php 
+    ports: 
+      - "8080:80"               # Access the app at http://localhost:8080 
+    environment: 
+      DB_HOST:     db 
+      DB_PORT:     3306 
+      DB_NAME:     inventory_db 
+      DB_USER:     inv_user 
+      DB_PASSWORD: Inv@P4ssw0rd! 
+    volumes: 
+      # Bind-mount the source folder so code changes reflect instantly 
+      # without rebuilding the image (useful during development) 
+      - ./php-app/src:/var/www/html 
+    depends_on: 
+      db: 
+        condition: service_healthy  # Wait until MySQL passes its health check 
+    networks: 
+      - inventory_net 
+    restart: unless-stopped 
+  
+  # ── MySQL 8 database backend ────────────────────────────── 
+  db: 
+    build: 
+      context: ./mysql 
+      dockerfile: Dockerfile 
+    container_name: inventory_db 
+
+    environment: 
+      MYSQL_ROOT_PASSWORD: R00t@S3cur3!       # Root account (admin use only) 
+      MYSQL_DATABASE:      inventory_db        # Auto-created on first start 
+      MYSQL_USER:          inv_user            # Application user 
+      MYSQL_PASSWORD:      Inv@P4ssw0rd!       # Application user password
+
+    volumes: 
+      # Named volume for MySQL data persistence. 
+      # Data survives container restarts and rebuilds. 
+      - mysql_data:/var/lib/mysql 
+
+    ports: 
+      - "3307:3306"             # Exposed on 3307 to avoid conflicts with local MySQL
+
+    networks: 
+      - inventory_net 
+
+    healthcheck: 
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", 
+             "-u", "inv_user", "--password=Inv@P4ssw0rd!"] 
+      interval: 10s 
+      timeout: 5s 
+      retries: 5 
+      start_period: 30s
+
+    restart: unless-stopped 
+  
+# ── Named volume ────────────────────────────────────────── 
+volumes: 
+  mysql_data: 
+    driver: local 
+    # Data is stored at: /var/lib/docker/volumes/docker-inventory-app_mysql_data/_data 
+  
+# ── Internal network ────────────────────────────────────── 
+networks: 
+  inventory_net: 
+    driver: bridge

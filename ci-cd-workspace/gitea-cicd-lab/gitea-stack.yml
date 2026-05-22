@@ -1,0 +1,70 @@
+# ================================================================ 
+# gitea-stack.yml 
+# Runs Gitea (local Git server) + Gitea Act Runner (CI/CD agent) 
+# on your machine alongside the inventory app. 
+# 
+# Start this FIRST before pushing any code. 
+# ================================================================ 
+  
+version: "3.9" 
+  
+services: 
+  
+  # ── Gitea: local Git + CI server ───────────────────────────── 
+  gitea: 
+    image: gitea/gitea:1.22 
+    container_name: gitea 
+    environment: 
+      USER_UID:              1000 
+      USER_GID:              1000 
+      GITEA__database__DB_TYPE:   sqlite3 
+      GITEA__database__PATH:      /data/gitea/gitea.db 
+      GITEA__server__ROOT_URL:    http://localhost:3000 
+      GITEA__server__HTTP_PORT:   3000 
+      GITEA__actions__ENABLED:    true        # Enable Gitea Actions (CI/CD) 
+      GITEA__log__LEVEL:          Info 
+    volumes: 
+      - gitea_data:/data 
+      - /etc/timezone:/etc/timezone:ro 
+      - /etc/localtime:/etc/localtime:ro 
+    ports: 
+      - "3000:3000"     # Web UI + API 
+      - "2222:22"       # SSH git operations 
+    networks: 
+      - gitea_net 
+    restart: unless-stopped 
+    healthcheck: 
+      test: ["CMD","curl","-f","http://localhost:3000"] 
+      interval: 15s 
+      timeout: 5s 
+      retries: 5 
+      start_period: 30s 
+  
+  # ── Gitea Act Runner: executes CI/CD pipeline jobs ─────────── 
+  runner: 
+    image: gitea/act_runner:latest 
+    container_name: gitea_runner 
+    environment: 
+      GITEA_INSTANCE_URL:  http://gitea:3000 
+      GITEA_RUNNER_REGISTRATION_TOKEN: ${RUNNER_TOKEN}   # set in .env 
+      GITEA_RUNNER_NAME:   local-runner 
+      GITEA_RUNNER_LABELS: ubuntu-latest:docker://node:20-bullseye,local 
+    volumes: 
+      - runner_data:/data 
+      # Give the runner access to the host Docker socket so it can 
+      # build images and run docker compose inside pipeline jobs 
+      - /var/run/docker.sock:/var/run/docker.sock 
+    depends_on: 
+      gitea: 
+        condition: service_healthy 
+    networks: 
+      - gitea_net 
+    restart: unless-stopped 
+  
+volumes: 
+  gitea_data: 
+  runner_data: 
+  
+networks: 
+  gitea_net: 
+    driver: bridge
